@@ -4,15 +4,12 @@ import type { Hono } from 'hono'
 import type { Ticket } from '../contract/ticket.ts'
 import { createApp } from '../src/app.ts'
 import { openDb } from '../src/db.ts'
-import { emptyApp, serviceApp, call } from '../test-utils/app.ts'
+import { serviceApp, call } from '../test-utils/app.ts'
 
 const list = async (app: Hono) => (await call<Ticket[]>(app, 'GET', '/api/kitchen/tickets')).body
 
-test('the advance route answers 501, not yet available', async () => {
-  const { status, body } = await call(emptyApp(), 'POST', '/api/kitchen/tickets/1/advance')
-  assert.equal(status, 501)
-  assert.deepEqual(body, { error: 'Pas encore disponible' })
-})
+const advance = (app: Hono, id: number | string, body?: unknown) =>
+  call<Ticket & { error?: string }>(app, 'POST', `/api/kitchen/tickets/${id}/advance`, body)
 
 test('one ticket per dispatch with kitchen lines, oldest first, all to do', async () => {
   const tickets = await list(serviceApp())
@@ -67,4 +64,65 @@ test('payment removes ready tickets only', async () => {
   const numbers = (await list(app)).map((ticket) => ticket.number)
   assert.ok(!numbers.includes(1))
   assert.ok(numbers.includes(3) && numbers.includes(10))
+})
+
+test('advance without a body: to do, in progress, ready, then 409', async () => {
+  const app = serviceApp()
+  const first = await advance(app, 1)
+  assert.deepEqual([first.status, first.body.status], [200, 'in-progress'])
+  assert.equal((await advance(app, 1)).body.status, 'ready')
+  const rejected = await advance(app, 1)
+  assert.equal(rejected.status, 409)
+  assert.deepEqual(rejected.body, { error: 'Ticket déjà prêt' })
+})
+
+test('two screens press at once: the ticket moves one step only', async () => {
+  const app = serviceApp()
+  assert.equal((await advance(app, 1, { from: 'todo' })).status, 200)
+  const second = await advance(app, 1, { from: 'todo' })
+  assert.equal(second.status, 409)
+  assert.deepEqual(second.body, { error: 'Le ticket a déjà avancé' })
+  assert.equal((await list(app)).find((ticket) => ticket.number === 1)?.status, 'in-progress')
+})
+
+test('a stale from is refused before the ready check, and after an API restart', async () => {
+  const app = serviceApp()
+  await advance(app, 1)
+  await advance(app, 1)
+  assert.deepEqual((await advance(app, 1, { from: 'todo' })).body, { error: 'Le ticket a déjà avancé' })
+  assert.equal((await advance(serviceApp(), 1, { from: 'in-progress' })).status, 409)
+})
+
+test('unknown, invalid or drinks-only ticket: 404', async () => {
+  const app = serviceApp()
+  for (const id of [99, 5, 'abc']) {
+    const { status, body } = await advance(app, id)
+    assert.equal(status, 404, String(id))
+    assert.deepEqual(body, { error: 'Ticket inconnu' })
+  }
+})
+
+test('malformed body or invalid from: 400, the ticket does not move', async () => {
+  const app = serviceApp()
+  for (const body of [{ from: 'done' }, { from: null }, { from: 1 }, []]) {
+    const response = await advance(app, 1, body)
+    assert.equal(response.status, 400, JSON.stringify(body))
+    assert.deepEqual(response.body, { error: 'Requête mal formée' })
+  }
+  const raw = await app.request('/api/kitchen/tickets/1/advance', { method: 'POST', body: '{' })
+  assert.equal(raw.status, 400)
+  assert.equal((await list(app))[0]?.status, 'todo')
+})
+
+test('an empty object advances like no body', async () => {
+  assert.equal((await advance(serviceApp(), 1, {})).body.status, 'in-progress')
+})
+
+test('a paid order still advances, and leaves the list once ready', async () => {
+  const app = serviceApp()
+  await call(app, 'POST', '/api/orders/1/pay')
+  await advance(app, 1)
+  const ready = await advance(app, 1)
+  assert.deepEqual([ready.status, ready.body.status], [200, 'ready'])
+  assert.ok(!(await list(app)).some((ticket) => ticket.number === 1))
 })
