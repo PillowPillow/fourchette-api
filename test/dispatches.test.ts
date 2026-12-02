@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Hono } from 'hono'
 import type { Dispatch, Order, Table } from '../src/types.ts'
-import { emptyApp, call } from '../test-utils/app.ts'
+import { emptyApp, serviceApp, call } from '../test-utils/app.ts'
 
 type ErrorBody = { error: string }
 type Sent = { number: number; order: Order }
@@ -112,4 +112,9 @@ test('after payment: table free, any change 409', async () => {
   }
   const reopened = await call<Order>(app, 'POST', '/api/orders', { table: 4 })
   assert.equal(reopened.status, 201)
+})
+
+test('dispatch numbers are numbers, in numeric order', async () => {
+  const { body } = await call<Dispatch[]>(serviceApp(), 'GET', '/api/dispatches')
+  assert.deepEqual(body.map((dispatch) => dispatch.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
 })
