@@ -15,7 +15,7 @@ export function createApp(db: DatabaseSync = defaultDb()): Hono {
   app.route('/api', menuRoutes(db))
   app.route('/api', orderRoutes(db))
   app.route('/api', dispatchRoutes(db))
-  app.route('/api', kitchenRoutes())
+  app.route('/api', kitchenRoutes(db))
   app.notFound((c) => c.json({ error: 'Route inconnue' }, 404))
   app.onError((error, c) => {
     console.error(error)
