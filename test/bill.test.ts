@@ -115,7 +115,7 @@ test('computeSlip: the amounts of the lines add up', () => {
   assert.equal(bill.lines.length, 2)
 })
 
-test('the dispatches of a long service stay in number order', { skip: 'à réactiver' }, async () => {
+test('the dispatches of a long service stay in number order', async () => {
   const app = emptyApp()
   await call(app, 'POST', '/api/orders', { table: 1 })
   for (let i = 0; i < 11; i++) {

@@ -3,6 +3,7 @@ export type Line = {
   dish: string
   quantity: number
   note: string | null
+  cancelled: boolean
 }
 
 export type TicketStatus = 'todo' | 'in-progress' | 'ready'
@@ -12,8 +13,10 @@ export type Ticket = {
   number: number // numéro d'envoi
   table: number
   status: TicketStatus
+  allergies: string[]
   lines: Line[]
 }
 
 // GET  /api/kitchen/tickets              → Ticket[], dans l'ordre d'affichage
 // POST /api/kitchen/tickets/:id/advance  → Ticket, ou 409 { error: string }
+//      corps facultatif { from: TicketStatus } : 409 si le ticket n'est plus à ce statut
